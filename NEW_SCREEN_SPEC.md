@@ -539,7 +539,7 @@ The legacy shareable HTML includes visible minute tables with displayed values a
 
 ## Gemini notification reaction (2026-11-28)
 
-- After RUN comment persistence, send only its `1分毎テーブル所見` to Gemini for a short Japanese reaction as こめっこ from 『この素晴らしい世界に祝福を！』. Request one sentence, at most 60 characters, grounded in the findings. Use the existing Gemini model order and structured safety-block handling, without the RUN COMMENT prefix.
+- After RUN comment persistence, send only its `1分毎テーブル所見` to Gemini for a short Japanese reaction as こめっこ from 『この素晴らしい世界に祝福を！』. Request one sentence, at most 60 characters, grounded in the findings. As approved on 2026-11-29, use only `gemini-2.5-flash-lite` for notifications, with existing structured safety-block handling and without the RUN COMMENT prefix. RUN analysis retains its existing model order.
 - Append this reaction to the existing import-result notification body for both manual reception and automatic import. Manual reception combines successfully saved RUN findings into one reaction per receipt; automatic completion creates one reaction per new RUN revision after duplicate suppression.
 - Persist the automatic reaction as `notificationReaction` in the completion journal. Polling, display retries, and restart reuse it without another Gemini request. Historical events without a reaction show only the import result.
 - Missing findings, generation failure, safety refusal, empty or overlong output produce an import-result-only notification. They do not fail or undo RUN import. Existing receipt failure/test notifications keep their purpose.

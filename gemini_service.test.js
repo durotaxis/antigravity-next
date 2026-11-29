@@ -5,6 +5,7 @@ test('notification reaction uses a separate short character prompt without the R
     const generate = jest.fn(async () => ({ text: '最後まで走ってすごい！' }));
     expect(await load(generate, 'RUN専用指示').generateNotificationReaction('最後まで一定速度')).toBe('最後まで走ってすごい！');
     const prompt = generate.mock.calls[0][0].contents[0].parts[0].text;
+    expect(generate.mock.calls[0][0].model).toBe('gemini-2.5-flash-lite');
     expect(prompt).toContain('こめっこ');
     expect(prompt).toContain('最後まで一定速度');
     expect(prompt).not.toContain('RUN専用指示');
@@ -13,6 +14,13 @@ test('notification reaction uses a separate short character prompt without the R
 test('overlong notification reactions are rejected', async () => {
     await expect(load(jest.fn(async () => ({ text: 'あ'.repeat(61) }))).generateNotificationReaction('所見'))
         .rejects.toThrow('length');
+});
+
+test('notification failure does not call RUN analysis models', async () => {
+    const generate = jest.fn().mockRejectedValue(new Error('unavailable'));
+    await expect(load(generate).generateNotificationReaction('所見')).rejects.toThrow('unavailable');
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][0].model).toBe('gemini-2.5-flash-lite');
 });
 
 function load(generateContent, prefix = '') {

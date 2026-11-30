@@ -24,9 +24,10 @@ function request(port, pathname) {
 }
 
 describe('HTTPS new-screen entry point', () => {
-  test('keeps API and stored image paths in the backend application', () => {
+  test('keeps API, stored images, and the HTML exporter in the backend application', () => {
     expect(isBackendPath('/api/runs')).toBe(true);
     expect(isBackendPath('/assets/store/run.png')).toBe(true);
+    expect(isBackendPath('/run-share-html.js')).toBe(true);
     expect(isBackendPath('/')).toBe(false);
     expect(isBackendPath('/coros-import-notifications-sw.js')).toBe(false);
   });
@@ -52,6 +53,7 @@ describe('HTTPS new-screen entry point', () => {
       const worker = await request(frontendPort, '/coros-import-notifications-sw.js');
       const api = await request(frontendPort, '/api/runs');
       const image = await request(frontendPort, '/assets/store/run.png');
+      const exporter = await request(frontendPort, '/run-share-html.js?v=20261128-2');
 
       expect(home.status).toBe(200);
       expect(home.body).toBe(`/|https|phone.local:${frontendPort}`);
@@ -59,6 +61,7 @@ describe('HTTPS new-screen entry point', () => {
       expect(worker.body).toContain('/coros-import-notifications-sw.js|https');
       expect(api.body).toBe('backend:/api/runs');
       expect(image.body).toBe('backend:/assets/store/run.png');
+      expect(exporter.body).toBe('backend:/run-share-html.js?v=20261128-2');
     } finally {
       await close(frontend);
       await close(upstream);

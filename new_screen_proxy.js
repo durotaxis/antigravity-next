@@ -6,7 +6,8 @@ const DEFAULT_NEW_SCREEN_URL = 'http://localhost:3001';
 
 function isBackendPath(pathname) {
   return pathname === '/api' || pathname.startsWith('/api/') ||
-    pathname === '/assets/store' || pathname.startsWith('/assets/store/');
+    pathname === '/assets/store' || pathname.startsWith('/assets/store/') ||
+    pathname === '/run-share-html.js';
 }
 
 function normalizeLocalAddress(address) {

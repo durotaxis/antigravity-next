@@ -53,11 +53,7 @@ export default function CorosDirectReceive({ apiBase, onImported }: { apiBase: s
       <h2 className="font-semibold text-gray-800">COROSから受信</h2>
       <p className="mt-1 text-sm text-gray-600">COROSアカウントを接続し、指定日のランを受信します。</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" className={button} disabled={disabled} onClick={() => void action('connect')}>
-          {status?.connected ? 'COROSに再接続' : 'COROS接続'}
-        </button>
-        <button type="button" className={button} disabled={disabled} onClick={() => void load()}>接続状態を確認</button>
-        {status?.connected && <button type="button" className={button} disabled={disabled} onClick={() => void action('disconnect')}>接続を解除</button>}
+        {!status?.connected && <button type="button" className={button} disabled={disabled} onClick={() => void action('connect')}>COROS接続</button>}
         <label className="text-sm text-gray-700">受信日 <input aria-label="COROS受信日" type="date" value={date} disabled={disabled}
           onChange={e => setDate(e.target.value)} className="rounded border p-2" /></label>
         <button type="button" disabled={disabled || !status?.connected || !date} onClick={() => void action('receive')}
@@ -67,11 +63,17 @@ export default function CorosDirectReceive({ apiBase, onImported }: { apiBase: s
       </div>
       <details className="mt-3 rounded border border-amber-200 bg-amber-50 p-3">
         <summary className="cursor-pointer text-sm font-medium text-amber-900">デバッグ</summary>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {status?.connected && <button type="button" className={button} disabled={disabled} onClick={() => void action('connect')}>COROSに再接続</button>}
+          <button type="button" className={button} disabled={disabled} onClick={() => void load()}>接続状態を確認</button>
+          {status?.connected && <button type="button" className={button} disabled={disabled} onClick={() => void action('disconnect')}>接続を解除</button>}
+        </div>
         <p className="mt-2 text-xs text-amber-900">指定日のFITをCOROSから再取得し、グラフ・集計・コメントを再生成して上書きします。COROSの取得枠とコメント生成APIを使用します。</p>
         <button type="button" disabled={disabled || !status?.connected || !date} onClick={() => void action('receive', true)}
           className="mt-2 rounded border border-amber-400 bg-white px-3 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50">
           {pending ? '処理中…' : '指定日のランを強制再取り込み'}
         </button>
+        <CorosReceiveNotifications apiBase={apiBase} />
       </details>
       <p className="mt-2 text-sm text-gray-600" role="status">{status?.connected ? '接続済み' : '未接続'}{status?.running ? '・受信中' : ''}</p>
       {receipt && <div className="mt-2 text-sm" role="status">
@@ -79,7 +81,6 @@ export default function CorosDirectReceive({ apiBase, onImported }: { apiBase: s
         {receipt.notificationError && <p className="text-amber-700">{receipt.notificationError}</p>}
         {receipt.failed.map(item => <p key={item.labelId} className="text-red-700">{item.labelId}: {item.error}</p>)}
       </div>}
-      <CorosReceiveNotifications apiBase={apiBase} />
       {error && <p className="mt-2 text-sm text-red-700" role="alert">{error}</p>}
     </section>
   );

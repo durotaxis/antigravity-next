@@ -1000,6 +1000,29 @@ function updateActiveRunPager() {
 }
 
 let runListRefreshPending = false;
+let queuedRunListDate = '';
+let runNoticeTimer;
+
+function requestRunListRefresh(date) {
+    if (date !== document.getElementById('dateInput')?.value) return;
+    if (runListRefreshPending || document.hidden || document.getElementById('analyzeBtn')?.disabled) {
+        queuedRunListDate = date;
+        return;
+    }
+    queuedRunListDate = '';
+    refreshAvailableRunLists();
+}
+
+function showAddedRuns(previous, next, key, source) {
+    const ids = new Set(previous.map(run => run[key]));
+    if (!next.some(run => !ids.has(run[key]))) return;
+    const notice = document.getElementById('runListNotice');
+    if (!notice) return;
+    notice.textContent = `${source}：新しいランを追加しました（全${next.length}件）`;
+    window.clearTimeout(runNoticeTimer);
+    runNoticeTimer = window.setTimeout(() => { notice.textContent = ''; }, 15000);
+}
+
 async function refreshAvailableRunLists() {
     const date = document.getElementById('dateInput')?.value;
     if (!date || runListRefreshPending || document.hidden || document.getElementById('analyzeBtn')?.disabled) return;
@@ -1013,10 +1036,12 @@ async function refreshAvailableRunLists() {
         // Do not change a selection made while the request was in flight.
         if (tcxId !== getSelectedTcxRun()?.runId || corosId !== getSelectedCorosFitRun()?.labelId) return;
         if (results[0].status === 'fulfilled' && (!tcxId || results[0].value.some(run => run.runId === tcxId))) {
+            showAddedRuns(currentTcxRunPages, results[0].value, 'runId', 'TCX');
             currentTcxRunPages = results[0].value;
             currentTcxRunPageIndex = Math.max(0, currentTcxRunPages.findIndex(run => run.runId === tcxId));
         }
         if (results[1].status === 'fulfilled' && (!corosId || results[1].value.some(run => run.labelId === corosId))) {
+            showAddedRuns(currentCorosFitRuns, results[1].value, 'labelId', 'COROS FIT');
             currentCorosFitRuns = results[1].value;
             currentCorosFitRunPageIndex = Math.max(0, currentCorosFitRuns.findIndex(run => run.labelId === corosId));
         }
@@ -1024,6 +1049,7 @@ async function refreshAvailableRunLists() {
         updateRunSourceControls(currentCorosFitRuns.length > 0, currentTcxRunPages.length > 0);
     } finally {
         runListRefreshPending = false;
+        if (queuedRunListDate) requestRunListRefresh(queuedRunListDate);
     }
 }
 
@@ -1541,8 +1567,11 @@ async function exportSelectedRunHtml() {
 }
 
 async function loadData(options = {}) {
+    const notice = document.getElementById('runListNotice');
+    if (notice) notice.textContent = '';
     runCommentViewRevision++;
     runCommentCandidate = null;
+    updateCommentActions();
     const candidateStatus = document.getElementById('regenerateRunCommentStatus');
     if (candidateStatus) candidateStatus.textContent = '';
     const triggerAdvice = !!(options && options.triggerAdvice);
@@ -1611,17 +1640,15 @@ async function loadData(options = {}) {
             ? `Google Fitデータを取得できません。保存済みRUNを表示します: ${chartLoadError}` : '';
         const dailySummary = await fetchDailySummary(date);
         const sessions = await fetchDailySessions(date);
+        const previousTcxId = currentTcxRunPageDate === date && getSelectedTcxRun()?.runId;
+        const previousFitId = currentCorosFitRunPageDate === date && getSelectedCorosFitRun()?.labelId;
         currentTcxRunPages = Array.isArray(tcxRuns) ? tcxRuns : [];
         currentCorosFitRuns = Array.isArray(corosFitRuns) ? corosFitRuns : [];
         currentHealthConnectRuns = (Array.isArray(sessions) ? sessions : [])
             .filter((session) => Number(session?.activityType) === 8)
             .sort((a, b) => Number(a?.startTimeMillis || 0) - Number(b?.startTimeMillis || 0));
-        if (currentTcxRunPageDate !== date) {
-            currentTcxRunPageIndex = 0;
-        }
-        if (currentCorosFitRunPageDate !== date) {
-            currentCorosFitRunPageIndex = 0;
-        }
+        currentTcxRunPageIndex = Math.max(0, currentTcxRunPages.findIndex(run => run.runId === previousTcxId));
+        currentCorosFitRunPageIndex = Math.max(0, currentCorosFitRuns.findIndex(run => run.labelId === previousFitId));
         if (currentHealthConnectRunPageDate !== date) {
             currentHealthConnectRunPageIndex = 0;
         }
@@ -1995,6 +2022,7 @@ async function loadData(options = {}) {
     } finally {
         if (analyzeBtn) {
             analyzeBtn.disabled = false;
+            if (queuedRunListDate) requestRunListRefresh(queuedRunListDate);
             analyzeBtn.textContent = 'RUN ANALYZER';
         }
         if (syncJsonBtn) {
@@ -2448,12 +2476,20 @@ async function getGeminiAdvice(date, maxStride, data) {
     }
 }
 
+function updateCommentActions() {
+    const busy = document.getElementById('regenerateRunCommentBtn')?.disabled;
+    const adopt = document.getElementById('adoptRunCommentBtn');
+    const apply = document.getElementById('refreshTcxAdviceBtn');
+    if (adopt) adopt.disabled = !!busy || !runCommentCandidate;
+    if (apply) apply.disabled = !!busy || !!runCommentCandidate;
+}
+
 async function regenerateSelectedRunComment() {
     const button = document.getElementById('regenerateRunCommentBtn');
     const status = document.getElementById('regenerateRunCommentStatus');
     const input = document.getElementById('runCommentPrefixInput');
     const save = document.getElementById('saveRunCommentPrefixBtn');
-    if (!button || !status || button.disabled || document.getElementById('refreshTcxAdviceBtn')?.disabled) return;
+    if (!button || !status || button.disabled) return;
     const date = normalizeRunDate(document.getElementById('dateInput')?.value);
     const runId = getSelectedAdviceRunId();
     const source = currentRunChartSource;
@@ -2477,6 +2513,7 @@ async function regenerateSelectedRunComment() {
     button.disabled = true;
     input.disabled = true;
     if (save) save.disabled = true;
+    updateCommentActions();
     button.textContent = '再取得中…';
     status.textContent = `${date} / ${runId} のコメントを生成中…`;
     try {
@@ -2498,12 +2535,13 @@ async function regenerateSelectedRunComment() {
             if (container) container.style.display = 'block';
         }
         status.textContent = stillSelected()
-            ? `${date} / ${runId} の候補を表示しています。採用する場合は「Apply（確定）」を押してください。`
+            ? `${date} / ${runId} の候補を表示しています。採用する場合は「採用」を押してください。`
             : `${date} / ${runId} の候補は選択変更により破棄しました。保存済みコメントは変更していません。`;
     } catch (error) {
         status.textContent = `再取得失敗: ${error.message}`;
     } finally {
         button.disabled = false;
+        updateCommentActions();
         button.textContent = 'RUN Comment再取得（Gemini）';
         input.disabled = false;
         if (save) save.disabled = false;
@@ -2511,8 +2549,12 @@ async function regenerateSelectedRunComment() {
 }
 
 async function applySelectedRunAdviceFromCurrentView() {
+    return saveVisibleRunComment(false);
+}
+
+async function saveVisibleRunComment(adopt) {
     if (document.getElementById('regenerateRunCommentBtn')?.disabled || document.getElementById('analyzeBtn')?.disabled) return;
-    if (document.getElementById('refreshTcxAdviceBtn')?.disabled) return;
+    if (adopt !== !!runCommentCandidate) throw new Error('再取得した候補は「採用」で保存してください。');
     const inputDate = document.getElementById('dateInput')?.value;
     if (inputDate && inputDate !== currentAdviceRunDate) throw new Error('日付が変更されています。対象のRUNを読み直してください。');
     const selectedRun = getSelectedActiveRun();
@@ -2535,14 +2577,15 @@ async function applySelectedRunAdviceFromCurrentView() {
     if (date !== currentAdviceRunDate || runId !== getSelectedAdviceRunId() || source !== currentRunChartSource) {
         throw new Error('選択したランが変更されました。');
     }
-    const btn = document.getElementById('refreshTcxAdviceBtn');
-    const originalText = btn ? btn.textContent : '';
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Applying...';
-    }
+    const regenerate = document.getElementById('regenerateRunCommentBtn');
+    const btn = document.getElementById(adopt ? 'adoptRunCommentBtn' : 'refreshTcxAdviceBtn');
+    const originalText = btn?.textContent;
+    const candidate = runCommentCandidate;
+    if (regenerate) regenerate.disabled = true;
+    updateCommentActions();
+    if (btn) btn.textContent = adopt ? '採用中…' : '反映中…';
     try {
-        const res = await fetch('/api/run-comment/apply', {
+        const res = await fetch(adopt ? '/api/run-comment/adopt' : '/api/run-comment/apply', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2555,15 +2598,16 @@ async function applySelectedRunAdviceFromCurrentView() {
         const json = await res.json();
         if (!res.ok || json.error) throw new Error(json.error || `API ${res.status}`);
         const status = document.getElementById('regenerateRunCommentStatus');
-        if (date === currentAdviceRunDate && runId === getSelectedAdviceRunId() && source === currentRunChartSource) {
+        if (candidate === runCommentCandidate && date === currentAdviceRunDate && runId === getSelectedAdviceRunId() && source === currentRunChartSource) {
             runCommentCandidate = null;
-            if (status) status.textContent = `${date} / ${runId} のコメントを確定しました。新画面を再読み込みすると反映されます。`;
+            if (status) status.textContent = adopt
+                ? 'このRUNに採用しました。新画面にも反映する場合は「Apply」を押してください。'
+                : '新画面に反映しました。新画面を再読み込みしてください。';
         }
     } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.textContent = originalText || 'Apply';
-        }
+        if (regenerate) regenerate.disabled = false;
+        if (btn) btn.textContent = originalText;
+        updateCommentActions();
     }
 }
 
@@ -3902,6 +3946,13 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeRunCommentPrefixEditor();
     window.setInterval(refreshAvailableRunLists, 10000);
     window.addEventListener('focus', refreshAvailableRunLists);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) requestRunListRefresh(document.getElementById('dateInput')?.value);
+    });
+    if (window.EventSource) {
+        const events = new EventSource('/api/run-list-events');
+        events.onmessage = event => requestRunListRefresh(event.data);
+    }
     document.getElementById('regenerateRunCommentBtn')?.addEventListener('click', regenerateSelectedRunComment);
 
     loadData({ triggerAdvice: false });
@@ -3957,6 +4008,13 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally {
             button.disabled = false;
             button.textContent = '共有用HTML';
+        }
+    });
+    document.getElementById('adoptRunCommentBtn')?.addEventListener('click', async () => {
+        try {
+            await saveVisibleRunComment(true);
+        } catch (err) {
+            alert('採用できませんでした。' + err.message);
         }
     });
     document.getElementById('refreshTcxAdviceBtn')?.addEventListener('click', async () => {

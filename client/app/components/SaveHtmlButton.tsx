@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 
+export const EXPORT_RUN_LIMIT = 6;
+
 declare global {
   interface Window {
     RunShareHtml?: {
@@ -21,7 +23,7 @@ export default function SaveHtmlButton({ apiBase, ready }: { apiBase: string; re
       if (!window.RunShareHtml?.chartPoints) {
         await new Promise<void>((resolve, reject) => {
           const script = document.createElement('script');
-          script.src = `${apiBase}/run-share-html.js?v=20261128-2`;
+          script.src = `${apiBase}/run-share-html.js?v=20261213-6`;
           script.onload = () => { script.remove(); resolve(); };
           script.onerror = () => { script.remove(); reject(new Error('HTML保存機能を読み込めません。')); };
           document.head.append(script);
@@ -30,15 +32,17 @@ export default function SaveHtmlButton({ apiBase, ready }: { apiBase: string; re
       const page = document.getElementById('run-page');
       if (!page || !window.RunShareHtml) throw new Error('画面を読み込んでから保存してください。');
       if (!page.querySelector('[id^="run-card-"]')) throw new Error('ラン一覧の読み込み完了後に保存してください。');
-      for (const chart of page.querySelectorAll('[data-export-chart-values]')) {
+      const charts = page.querySelectorAll('[data-html-export-only] [data-export-chart-values]');
+      if (charts.length !== 2) throw new Error('保存用グラフの読み込み完了後に保存してください。');
+      for (const chart of charts) {
         window.RunShareHtml.chartPoints(chart);
       }
       const remainingCards = Array.from(page.querySelectorAll('[id^="run-card-"]'))
-        .slice(6)
+        .slice(EXPORT_RUN_LIMIT)
         .map(card => `#${CSS.escape(card.id)}`);
       await window.RunShareHtml.save(page, `runs-${new Date().toISOString().slice(0, 10)}.html`, {
         omit: ['header', '.fixed', '[role="dialog"]', '[data-html-export-omit]', ...remainingCards].join(', '),
-        description: 'AntiGravity Next — 表示中の推移グラフと先頭6件までのラン',
+        description: 'AntiGravity Next — 先頭6件までのランとその推移グラフ',
       });
     } catch (error) {
       alert(error instanceof Error ? error.message : 'HTMLを保存できませんでした。');

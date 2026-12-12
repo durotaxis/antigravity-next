@@ -35,7 +35,6 @@ function buildCompleteRestPrompt(windows) {
             })
             : ['- 検出なし']),
         '',
-        '1走行中、信号待ちなどで停止していることがあります。',
         '評価の参考として、ダニエルズ、カノーバ、ノルウェー式のトレーニング原則を利用して構いません。',
         'ただし、走行データから判別できない方式名を断定しないでください。',
         'ダニエルズ、バッケン、カノーバ、リディアード、ピーター・コーのランニング理論を参考に、今回の走行データに応じた次回のトレーニングアドバイスを追記してください。',
@@ -355,6 +354,7 @@ LTHR補足:
 - 超過割合: ${Number.isFinite(lthrExceededRatio) && lthrExceededRatio > 0 ? `${Math.round(lthrExceededRatio * 100)}%` : '0%'}
 `;
 
+        prompt += extraContext?.runContext || '';
         prompt += buildCompleteRestPrompt(extraContext?.completeRestWindows);
         prompt += buildPreviousRunCommentPrompt(extraContext?.previousRunComment);
         if (extraContext?.useRunCommentPrefix === true) {

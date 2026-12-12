@@ -69,6 +69,7 @@ test.each(['error', 'safety', 'empty', 'temporary'])('generation failure preserv
 function ui() {
   const code = fs.readFileSync('public/script.js', 'utf8');
   const elements = {
+    adoptRunCommentBtn: { disabled: true }, refreshTcxAdviceBtn: { disabled: false },
     regenerateRunCommentBtn: { disabled: false }, regenerateRunCommentStatus: {},
     runCommentPrefixInput: { value: 'saved prefix', dataset: { savedText: 'saved prefix' }, disabled: false },
     saveRunCommentPrefixBtn: { disabled: false }, dateInput: { value: '2026-11-22' },
@@ -83,7 +84,7 @@ function ui() {
     showGeminiSafetyBlock: jest.fn(),
     fetch: jest.fn(async () => ({ ok: true, json: async () => ({ advice: 'new comment' }) }))
   };
-  vm.runInNewContext(code.slice(code.indexOf('async function regenerateSelectedRunComment()'),
+  vm.runInNewContext(code.slice(code.indexOf('function updateCommentActions()'),
     code.indexOf('async function applySelectedRunAdviceFromCurrentView()')), context);
   return { context, elements, run: () => context.regenerateSelectedRunComment() };
 }
@@ -139,5 +140,7 @@ test('regenerated candidate is explicitly bound to selected date, run and source
   const t = ui(); await t.run();
   expect(t.context.runCommentCandidate).toEqual({ date: '2026-11-22',
     runId: '481584951647567878', source: 'coros_fit', message: 'new comment' });
-  expect(t.elements.regenerateRunCommentStatus.textContent).toContain('Apply（確定）');
+  expect(t.elements.regenerateRunCommentStatus.textContent).toContain('「採用」');
+  expect(t.elements.adoptRunCommentBtn.disabled).toBe(false);
+  expect(t.elements.refreshTcxAdviceBtn.disabled).toBe(true);
 });

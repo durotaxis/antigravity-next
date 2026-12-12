@@ -11,7 +11,7 @@ import LegacyMinuteDetail from './components/LegacyMinuteDetail';
 import RunVideoModal from './components/RunVideoModal';
 import CorosAutoImportControl from './components/CorosAutoImportControl';
 import CorosDirectReceive from './components/CorosDirectReceive';
-import SaveHtmlButton from './components/SaveHtmlButton';
+import SaveHtmlButton, { EXPORT_RUN_LIMIT } from './components/SaveHtmlButton';
 function getApiBase(): string {
   const envBase = (process.env.NEXT_PUBLIC_API_URL || '').trim();
   if (envBase) return envBase;
@@ -64,7 +64,16 @@ type CorosSyncStatus = {
   delayed: boolean;
 };
 
-const getDefaultChartStartDate = () => '2026-05-24';
+const getDefaultChartStartDate = () => {
+  const today = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  const [year, month, day] = today.split('-').map(Number);
+  // Clamp to the last day when the target month is shorter.
+  const target = new Date(Date.UTC(year, month - 2, 0));
+  target.setUTCDate(Math.min(day, target.getUTCDate()));
+  return target.toISOString().slice(0, 10);
+};
 
 function formatStatusDate(value: string | null) {
   if (!value) return '-';
@@ -505,7 +514,8 @@ export default function Home() {
   const [legacyChartDate, setLegacyChartDate] = useState<string | null>(null);
   const [legacyDetailDate, setLegacyDetailDate] = useState<string | null>(null);
   const [runVideoDate, setRunVideoDate] = useState<string | null>(null);
-  const [chartStartDate, setChartStartDate] = useState<string | null>(getDefaultChartStartDate());
+  const [chartStartDate, setChartStartDate] = useState<string | null>(getDefaultChartStartDate);
+  const displayedRuns = chartStartDate ? runs.filter(run => run.date >= chartStartDate) : runs;
   const [chartAdvice, setChartAdvice] = useState<string | null>(null);
   const [corosSyncStatus, setCorosSyncStatus] = useState<CorosSyncStatus | null>(null);
   const [chartAdviceLoading, setChartAdviceLoading] = useState(false);
@@ -552,8 +562,7 @@ export default function Home() {
       setChartAdviceLoading(true);
       setChartAdvice(null);
 
-      const visibleRuns = [...runs]
-        .filter((run) => !chartStartDate || run.date >= chartStartDate)
+      const visibleRuns = [...displayedRuns]
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
       const dateRangeText = visibleRuns.length > 0
         ? `${visibleRuns[0].date}〜${visibleRuns[visibleRuns.length - 1].date}`
@@ -733,7 +742,7 @@ export default function Home() {
           <h1 className="text-3xl font-extrabold text-gray-800 tracking-tight">
             🏃‍♂️ AntiGravity <span className="text-blue-600">Next</span>
           </h1>
-          <SaveHtmlButton apiBase={API_BASE} ready={runs.length > 0} />
+          <SaveHtmlButton apiBase={API_BASE} ready={displayedRuns.length > 0} />
         </div>
         {/* Upload Component */}
         <RunUploader />
@@ -757,7 +766,7 @@ export default function Home() {
       </header>
 
       {/* Chart Date Range Filter */}
-      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+      <div data-html-export-omit className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
         <div className="flex items-center gap-4">
           <label className="text-sm font-medium text-gray-700">
             Chart Start Date:
@@ -779,7 +788,7 @@ export default function Home() {
           <button
             type="button"
             onClick={analyzeChartWithGemini}
-            disabled={chartAdviceLoading || runs.length === 0}
+            disabled={chartAdviceLoading || displayedRuns.length === 0}
             className="text-xs px-3 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-300 disabled:cursor-not-allowed"
           >
             {chartAdviceLoading ? 'Analyzing...' : 'Analyze Chart'}
@@ -788,7 +797,7 @@ export default function Home() {
       </div>
 
       {chartAdvice && (
-        <div className="mb-6 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+        <div data-html-export-omit className="mb-6 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
           {chartAdvice}
         </div>
       )}
@@ -802,13 +811,22 @@ export default function Home() {
       )}
 
       {/* グラフエリア */}
-      <div ref={chartCaptureRef} className="mb-10 bg-white rounded-xl shadow-sm border border-gray-100">
-        <EfficiencyChart runs={runs} startDate={chartStartDate} />
+      <div data-html-export-omit ref={chartCaptureRef} className="mb-10 bg-white rounded-xl shadow-sm border border-gray-100">
+        <EfficiencyChart runs={displayedRuns} />
+        <p className="px-4 pb-4 text-center text-sm text-gray-600">
+          2026/5/24 TicWatch → COROS
+        </p>
+      </div>
+      {/* Keep the export charts measurable at page width without taking up screen space. */}
+      <div data-html-export-only aria-hidden="true" inert className="h-0 overflow-hidden">
+        <div className="mb-10 bg-white rounded-xl shadow-sm border border-gray-100">
+          <EfficiencyChart runs={displayedRuns.slice(0, EXPORT_RUN_LIMIT)} />
+        </div>
       </div>
 
       {/* データリスト表示エリア */}
       <div className="grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {Array.isArray(runs) && runs.map((run) => (
+        {displayedRuns.map((run) => (
           <div
             key={run.id}
             id={`run-card-${run.id}`}

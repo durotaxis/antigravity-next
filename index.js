@@ -19,6 +19,7 @@ const openaiService = require('./openai_service');
 const googleFitService = require('./google_fit_service');
 const trainingLoadService = require('./training_load_service');
 const runCommentInboxService = require('./run_comment_inbox_service');
+const { buildRunContext } = require('./run_conditions');
 const corosFitImporter = require('./coros_fit_importer');
 const { createCorosAutoImport, createCorosAutoImportRouter } = require('./coros_auto_import');
 const { createCorosDirectMcp, createCorosDirectRouter } = require('./coros_direct_mcp');
@@ -810,6 +811,17 @@ async function generateTcxRunMessage(dateString, runId, minuteRows, provider = '
   const chartImageDataUrl = source === 'coros_fit' && adviceProvider === 'gemini'
     ? 'data:image/png;base64,' + renderCorosRunChartPng(minuteRows).toString('base64')
     : '';
+  let records;
+  if (source === 'coros_fit') {
+    const fitPath = path.join(COROS_FIT_DIR, dateString + '_' + sanitizeCorosLabelId(runId) + '.fit');
+    try {
+      records = await corosFitImporter.decodeFitRecords(fitPath);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      records = [];
+    }
+  }
+  const runContext = buildRunContext(records);
   const completeRestWindows = trainingLoadService.extractCompleteRestWindows(
     Array.isArray(options.trackpoints) ? options.trackpoints : []
   );
@@ -863,6 +875,7 @@ async function generateTcxRunMessage(dateString, runId, minuteRows, provider = '
       minuteTableMarkdown: buildTcxMinuteTableMarkdown(minuteRows, source === 'coros_fit' ? 'COROS FIT Per Minute' : 'TCX Per Minute'),
       latestRunSummary,
       compareRunSummaries,
+      runContext,
       completeRestWindows,
       previousRunComment
     });
@@ -885,6 +898,7 @@ async function generateTcxRunMessage(dateString, runId, minuteRows, provider = '
     minuteTableMarkdown: buildTcxMinuteTableMarkdown(minuteRows, source === 'coros_fit' ? 'COROS FIT Per Minute' : 'TCX Per Minute'),
     latestRunSummary,
     compareRunSummaries,
+    runContext,
     completeRestWindows,
     previousRunComment,
     chartImageDataUrl,
@@ -923,6 +937,7 @@ async function generateAndPersistCorosFitRunMessage(dateString, labelId, provide
   await repo.saveRunMessage({ date: dateString, run_id: labelId, message });
   await repo.saveDailySummary({ date: dateString, message });
   const summary = await repo.getDailySummary(dateString);
+  notifyRunListChange(dateString);
   return { message, notificationReady: !isTemporaryRunMessage(message), model: normalizeAdviceProvider(provider), source: 'coros_fit', labelId, intradayPath, summary };
 }
 
@@ -2216,29 +2231,39 @@ app.get('/api/daily/:date/run-message/:runId', async (req, res) => {
 
 // Apply the currently displayed selected RUN comment (a preview may not yet be saved).
 // Persist both the run-level message and the selected date-level message together.
-app.post('/api/run-comment/apply', async (req, res) => {
-  try {
-    const date = normalizeRunDate(req.body?.date);
-    const runId = String(req.body?.runId || '').trim();
-    const source = String(req.body?.source || '').trim();
-    const message = String(req.body?.message || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !runId) {
-      return res.status(400).json({ error: 'Valid date and runId are required' });
+app.post('/api/run-comment/apply', saveSelectedComment(false));
+app.post('/api/run-comment/adopt', saveSelectedComment(true));
+
+function saveSelectedComment(adopt) {
+  return async (req, res) => {
+    try {
+      const date = normalizeRunDate(req.body?.date);
+      const runId = String(req.body?.runId || '').trim();
+      const source = String(req.body?.source || '').trim();
+      const message = String(req.body?.message || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !runId) {
+        return res.status(400).json({ error: 'Valid date and runId are required' });
+      }
+      const validTcx = source === 'tcx' && runId.startsWith(`${date}_`) && sanitizeTcxRunId(runId) === runId;
+      const validCorosFit = source === 'coros_fit' && sanitizeCorosLabelId(runId) === runId;
+      if (!validTcx && !validCorosFit) {
+        return res.status(400).json({ error: 'Run source and runId do not match' });
+      }
+      if (!message || isTemporaryRunMessage(message)) {
+        return res.status(422).json({ error: 'A completed Run Comment is required' });
+      }
+      const comment = { date, run_id: runId, message };
+      if (adopt) {
+        await repo.saveRunMessage(comment);
+      } else if (!await repo.applyRunComment(comment)) {
+        return res.status(409).json({ error: '保存済みのコメントと一致しません。対象のRUNを読み直してください。' });
+      }
+      res.json({ success: true, date, runId });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
     }
-    const validTcx = source === 'tcx' && runId.startsWith(`${date}_`) && sanitizeTcxRunId(runId) === runId;
-    const validCorosFit = source === 'coros_fit' && sanitizeCorosLabelId(runId) === runId;
-    if (!validTcx && !validCorosFit) {
-      return res.status(400).json({ error: 'Run source and runId do not match' });
-    }
-    if (!message || isTemporaryRunMessage(message)) {
-      return res.status(422).json({ error: 'A completed Run Comment is required' });
-    }
-    await repo.applyRunComment({ date, run_id: runId, message });
-    res.json({ success: true, date, runId });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+  };
+}
 
 app.post('/api/run-comment/import-inbox', async (req, res) => {
   try {
@@ -2607,6 +2632,7 @@ async function importTcxContent(originalName, xmlText, fallbackDate = '', option
     console.warn('[import-tcx] Failed to rebuild Google Fit intraday cache:', e?.message || e);
   }
 
+  notifyRunListChange(resolvedDate);
   return {
     imported: true,
     source: 'tcx-upload',
@@ -3106,6 +3132,28 @@ app.get('/api/tcx-splits', async (req, res) => {
   }
 });
 
+const runListClients = new Set();
+function notifyRunListChange(date) {
+  for (const client of runListClients) {
+    if (!client.destroyed && !client.writableEnded) client.write(`data: ${date}\n\n`);
+  }
+}
+
+app.get('/api/run-list-events', (_req, res) => {
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no'
+  });
+  res.write(': connected\n\n');
+  runListClients.add(res);
+  const heartbeat = setInterval(() => res.write(': keepalive\n\n'), 25000);
+  res.on('close', () => {
+    clearInterval(heartbeat);
+    runListClients.delete(res);
+  });
+});
+
 app.get('/api/tcx-runs', async (req, res) => {
   try {
     const date = String(req.query.date || '').trim();
@@ -3144,6 +3192,8 @@ app.get('/api/coros-fit-runs', async (req, res) => {
       if (payload?.source !== 'coros_fit' || String(payload?.labelId || '') !== labelId) continue;
       runs.push({ labelId, sportType: Number(payload.sportType || 0), startTime: payload.startTime || null, filename: name, pointCount: Array.isArray(payload.chartData) ? payload.chartData.length : 0 });
     }
+    const start = run => Date.parse(run.startTime) || Number.MAX_SAFE_INTEGER;
+    runs.sort((a, b) => start(a) - start(b));
     res.json({ date, count: runs.length, runs });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -4402,7 +4452,7 @@ app.post('/api/advice/gemini', async (req, res) => {
       if (!Array.isArray(rows) || !rows.length) return res.status(404).json({ error: 'Run minute data not found' });
       const advice = String(await generateTcxRunMessage(date, selectedRunId, rows, 'gemini', { source }) || '').trim();
       if (!advice || isTemporaryRunMessage(advice)) throw new Error('Run Comment generation did not complete');
-      // Explicit regeneration is a preview. Apply commits the chosen candidate.
+      // Explicit regeneration is a preview. Adopt saves the candidate for this run.
       if (!regenerate) {
         await repo.saveRunMessage({ date, run_id: selectedRunId, message: advice });
         await repo.saveDailySummary({ date, message: advice });

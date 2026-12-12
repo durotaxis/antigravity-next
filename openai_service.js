@@ -39,7 +39,6 @@ function buildCompleteRestPrompt(windows) {
         })
       : ['- 検出なし']),
     '',
-    '1走行中、信号待ちなどで停止していることがあります。',
     '走行構造がインターバルトレーニングと判断できる場合は、完全休止の長さと配置も含めて評価してください。',
     '評価の参考として、ダニエルズ、カノーバ、ノルウェー式のトレーニング原則を利用して構いません。',
     'ただし、走行データから判別できない方式名を断定しないでください。',
@@ -147,6 +146,7 @@ function buildPromptText(maxStats, imagePaths = [], extraContext = {}) {
     `- 超過率: ${Number.isFinite(lthrExceededRatio) && lthrExceededRatio > 0 ? `${Math.round(lthrExceededRatio * 100)}%` : '0%'}`
   ].join('\n');
 
+  basePrompt += extraContext?.runContext || '';
   basePrompt += buildCompleteRestPrompt(extraContext?.completeRestWindows);
   basePrompt += buildPreviousRunCommentPrompt(extraContext?.previousRunComment);
   if (!minuteTableMarkdown) return basePrompt;

@@ -170,12 +170,22 @@ test('COROS FIT chart and minute table reach Gemini; rest-placement instruction 
         chartImageDataUrl: 'data:image/png;base64,YQ==',
         minuteTableMarkdown: '## COROS FIT Per Minute\n| Time | Speed |\n| --- | --- |\n| 10:00 | 8 |',
         completeRestWindows: [],
+        runContext: require('./run_conditions').buildRunContext([
+            { timestamp: new Date('2026-11-22T01:00:00Z'), positionLat: 2 ** 29, positionLong: 2 ** 30, speed: 0 }
+        ]),
         previousRunComment: '前回の記録'
     });
     expect(answer).toBe('観測結果');
     const parts = generate.mock.calls[0][0].contents[0].parts;
     expect(parts[1]).toEqual({ inlineData: { data: 'YQ==', mimeType: 'image/png' } });
     expect(parts[0].text).toContain('## COROS FIT Per Minute');
+    expect(parts[0].text).toContain('10:00:00 JST');
+    expect(parts[0].text).toContain('45.0000000, 90.0000000');
+    expect(parts[0].text).toContain('信号待ちの可能性あり');
+    expect(parts[0].text).toContain('スタート地点：');
+    expect(parts[0].text).toContain('ゴール地点：');
+    expect(parts[0].text).toContain('開始時刻：〇時〇分（日本時間）');
+    expect(parts[0].text).toContain('同じ場所でもスタート地点とゴール地点を省略せず');
     expect(parts[0].text).toContain('前回のRUN COMMENT');
     expect(parts[0].text).toContain('完全休止時間帯:');
     expect(parts[0].text).not.toContain('走行構造がインターバルトレーニングと判断できる場合');

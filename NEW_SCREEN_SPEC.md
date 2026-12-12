@@ -491,12 +491,12 @@ The new screen can display a Run Comment imported independently of TCX.
 - the server writes the locally generated message into `run_messages` with `activityId` as `run_id`
 - an existing `(date, run_id)` message is overwritten
 - after generation, the same latest message is always written to `daily_summary.message`; it is not left `null` while waiting for a separate Apply action
-- on the legacy analyzer, the `Apply` button is available for both TCX and COROS FIT; it copies the currently selected run's displayed Run Comment into `daily_summary.message`
+- on the legacy analyzer, the `Apply` button is available for both TCX and COROS FIT; it copies the currently selected run's saved Run Comment into `daily_summary.message`
 - COROS FIT still applies its newly generated comment automatically; the button permits manual reapplication of a selected run comment and is not a prerequisite for initial persistence
-- regenerating the same activity overwrites both `run_messages.message` and `daily_summary.message` with the newly generated message
+- automatic import regeneration of the same activity overwrites both `run_messages.message` and `daily_summary.message` with the newly generated message
 - after a successful database write, the JSON is moved to `data/run-comment/processed`
 - invalid or failed JSON remains in the inbox for correction or retry
-- the latest imported run message for a date and `daily_summary.message` represent the same latest generated Run Comment
+- immediately after automatic import, the latest imported run message for a date and `daily_summary.message` represent the same latest generated Run Comment
 - this flow does not read or modify TCX caches
 - when the date has no `daily_summary`, the server creates the run card from available COROS summary fields
 - when the date already has `daily_summary`, existing metric fields are left unchanged
@@ -525,8 +525,8 @@ The legacy shareable HTML includes visible minute tables with displayed values a
 ## HTML export
 
 - `HTML保存` saves the rendered trend chart and the first six run cards in screen order in one standalone HTML file, preserving the screen colors and layout. If fewer than six cards exist, all available cards are exported.
-- The trend chart reflects its current date filter. Cards after the sixth and their images are excluded from export.
-- Card metrics and comments remain HTML text. Charts and images are embedded for offline viewing, with an embedded offline tooltip script. The Max and Avg trend charts expose the same filtered values and units as their on-screen tooltips on hover or tap.
+- Max and Avg export charts use the same first six cards (or all available cards if fewer), plotted chronologically. The live chart date filter affects only the screen. The filter controls, live chart analysis, later cards and their images are excluded from export.
+- Card metrics and comments remain HTML text. Charts and images are embedded for offline viewing, with an embedded offline tooltip script. Max and Avg tooltips show the exported runs' values using the on-screen units on hover or tap.
 - Upload, synchronization controls, and export controls are omitted. Image retrieval or export errors are reported to the user.
 - Saving does not generate advice or update stored run data.
 
@@ -534,7 +534,7 @@ The legacy shareable HTML includes visible minute tables with displayed values a
 
 ## HTML readiness and confirmed comments (2026-11-28)
 
-- Legacy explicit comment regeneration creates a preview only. The new screen continues to show the confirmed daily message until Apply commits a candidate and the list is reloaded.
+- Legacy explicit comment regeneration creates a preview only. 「採用」 saves the selected RUN comment only. The new screen continues to show the previous daily message until Apply（新画面に反映） copies the saved RUN comment and the list is reloaded.
 - HTML export verifies nonempty chart data, a laid-out chart, and explicit per-data-index export markers. It does not depend on the first Recharts internal dot group. The same markers supply offline tooltip positions and labels. Missing/unfinished charts still block export with a specific message.
 
 ## Gemini notification reaction (2026-11-28)

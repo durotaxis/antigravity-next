@@ -60,7 +60,7 @@ export default function CorosAutoImportControl({ apiBase, onImported }: { apiBas
   };
 
   return (
-    <details open className="mt-4 rounded-lg border border-gray-200 bg-white p-4">
+    <details className="mt-4 rounded-lg border border-gray-200 bg-white p-4">
       <summary className="cursor-pointer font-semibold text-gray-800">FIT自動反映</summary>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-600">取得済みのFITを30秒ごとに読み込み、RUNとコメントに反映します。</p>

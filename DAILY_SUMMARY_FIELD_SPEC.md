@@ -675,7 +675,7 @@ COROS Run Comment JSON import writes the generated Run Comment to both `run_mess
 - the incoming JSON message is not used; the local Gemini service generates `message`
 - the locally generated `message` is exact-overwrite upserted for the same `(date, activityId)`
 - the latest locally generated message is always saved to `daily_summary.message` as well; generation does not leave that field `null` pending a separate Apply action
-- regenerating the same activity overwrites both `run_messages.message` and `daily_summary.message` with the new latest message
+- automatic import regeneration of the same activity overwrites both `run_messages.message` and `daily_summary.message` with the new latest message
 - when matching COROS FIT minute data exists, the overview JSON generator is not used; the detailed FIT minute path generates the comment
 - matching FIT data rebuilds the numeric fields from all same-date COROS FIT runs before comment generation
 - when matching FIT minute data does not exist, the existing overview-JSON behavior remains available
@@ -711,4 +711,4 @@ Status: code committed on `feature/coros-run-comment-chart-20261122`; actual dat
 
 ### 15.1 Explicit selected-RUN regeneration (2026-11-23)
 
-`POST /api/advice/gemini` with boolean `regenerate: true`, a date, exact string run ID, and COROS FIT/TCX source bypasses reuse of the saved comment. It reads existing selected-run minute data and the saved prefix. Successful explicit regeneration returns a candidate without writing either message or numerical fields. `POST /api/run-comment/apply` confirms the displayed candidate by atomically updating `run_messages.message` and `daily_summary.message`; numeric fields are preserved. Initial/import generation without the regeneration flag retains its existing persistence behavior. Generation failure preserves saved messages. Requests without the flag retain existing reuse behavior. No FIT acquisition is triggered.
+`POST /api/advice/gemini` with boolean `regenerate: true`, a date, exact string run ID, and COROS FIT/TCX source bypasses reuse of the saved comment. It reads existing selected-run minute data and the saved prefix. Successful explicit regeneration returns a candidate without writing either message or numerical fields. POST /api/run-comment/adopt saves only run_messages.message for the selected date and run ID. POST /api/run-comment/apply copies that saved message into daily_summary.message only if it matches the displayed text, returning 409 on mismatch or missing RUN. Both actions preserve numeric fields. Initial/import generation without the regeneration flag retains its existing persistence behavior. Generation failure preserves saved messages. Requests without the flag retain existing reuse behavior. No FIT acquisition is triggered.

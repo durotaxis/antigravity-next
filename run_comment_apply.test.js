@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const frontend = fs.readFileSync(require.resolve('./public/script.js'), 'utf8');
-const applyFunction = frontend.slice(
+const applyFunction = frontend.slice(frontend.indexOf('function updateCommentActions()'), frontend.indexOf('async function regenerateSelectedRunComment()')) + frontend.slice(
   frontend.indexOf('async function applySelectedRunAdviceFromCurrentView()'),
   frontend.indexOf('\nfunction renderSummary(', frontend.indexOf('async function applySelectedRunAdviceFromCurrentView()'))
 );
@@ -15,7 +15,7 @@ const applyRoute = backend.slice(
 test.each([
   ['tcx', '2026-11-22_090000'],
   ['coros_fit', '481915529901146116']
-])('%s APPLY sends the new visible Run Comment without requiring it to be saved first', async (source, runId) => {
+])('%s APPLY sends the displayed message for comparison with the saved RUN', async (source, runId) => {
   const text = { textContent: 'new weather-aware Run Comment' };
   const button = { textContent: 'Apply', disabled: false };
   const fetch = jest.fn(async () => ({ ok: true, json: async () => ({ success: true }) }));
@@ -60,7 +60,7 @@ function routeSetup() {
 test.each([
   ['tcx', '2026-11-22_090000'],
   ['coros_fit', '481915529901146116']
-])('%s APPLY persists the selected run id and new message', async (source, runId) => {
+])('%s APPLY requests the saved comment for the selected run', async (source, runId) => {
   const { handler, applyRunComment, res } = routeSetup();
   await handler({ body: {
     date: '2026-11-22', runId, source, message: 'new Run Comment'

@@ -5,8 +5,10 @@ const code = fs.readFileSync('public/script.js', 'utf8');
 function setup() {
   const date = '2026-11-23';
   const input = { value: date };
+  const notice = { textContent: '' };
   const ctx = {
-    document: { hidden: false, getElementById: id => id === 'dateInput' ? input : { disabled: false } },
+    window: { setTimeout: jest.fn(), clearTimeout: jest.fn() },
+    document: { hidden: false, getElementById: id => id === 'dateInput' ? input : id === 'runListNotice' ? notice : { disabled: false } },
     currentTcxRunPageDate: date, currentCorosFitRunPageDate: date,
     currentTcxRunPages: [], currentTcxRunPageIndex: 0,
     currentCorosFitRuns: [{ labelId: 'first' }], currentCorosFitRunPageIndex: 0,
@@ -17,8 +19,17 @@ function setup() {
     updateActiveRunPager: jest.fn(), updateRunSourceControls: jest.fn()
   };
   vm.runInNewContext(code.slice(code.indexOf('let runListRefreshPending'), code.indexOf('function changeTcxRunPage')), ctx);
-  return { ctx, input };
+  return { ctx, input, notice };
 }
+
+test('a completed import and polling announce a new run only once', async () => {
+  const { ctx, input, notice } = setup();
+  ctx.requestRunListRefresh(input.value);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(notice.textContent).toContain('新しいランを追加しました（全3件）');
+  await ctx.refreshAvailableRunLists();
+  expect(ctx.window.setTimeout).toHaveBeenCalledTimes(1);
+});
 
 test('second imported run becomes available without moving selected run or replacing its comment', async () => {
   const { ctx } = setup();
@@ -57,7 +68,7 @@ test.each(['http', 'network'])('Google Fit failure does not erase successfully l
     return elements.get(id);
   };
   const ctx = {
-    runCommentViewRevision: 0, runCommentCandidate: null,
+    runCommentViewRevision: 0, runCommentCandidate: null, updateCommentActions() {},
     document: { getElementById: element, querySelector: element },
     setLapExportState() {}, setTcxExportState() {}, URLSearchParams,
     fetch: async () => {

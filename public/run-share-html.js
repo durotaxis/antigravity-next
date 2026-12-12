@@ -143,6 +143,9 @@
             }
             closedDetails.forEach(details => { details.open = false; });
             await Promise.all(images);
+            for (const wrapper of copy.querySelectorAll('[data-html-export-only]')) {
+                wrapper.replaceWith(...wrapper.childNodes);
+            }
             if (options.message !== undefined) {
                 const message = copy.querySelector('#daily-message-text');
                 if (message) message.textContent = options.message;

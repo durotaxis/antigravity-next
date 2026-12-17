@@ -264,10 +264,11 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
         page.tools.forEach(tool => tools.set(tool.name, tool));
         cursor = page.nextCursor;
       } while (cursor);
+      const detailTool = tools.has('getActivityDetail') ? 'getActivityDetail' : 'queryActivitySummary';
       const call = async (name, values) => {
         const data = toolData(await client.callTool({ name, arguments: toolArguments(tools.get(name), values) }),
-          ['querySportRecords', 'getActivityDetail', 'queryActivityFitFileDownloadUrls'].includes(name));
-        return name === 'getActivityDetail' ? activityDetail(data) : data;
+          ['querySportRecords', detailTool, 'queryActivityFitFileDownloadUrls'].includes(name));
+        return name === detailTool ? activityDetail(data) : data;
       };
       const list = await call('querySportRecords', { startDate: date.replaceAll('-', ''), endDate: date.replaceAll('-', ''),
         sportTypeCodes: [100, 101, 102, 103], limit: 100, timezone: 'Asia/Tokyo',
@@ -306,7 +307,7 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
             if (++downloads > 50) throw new Error('今回のFIT取得上限50件に達しました。');
             const values = { labelId: a.labelId, labelIds: [a.labelId], sportType: a.sportType,
               startTimestamp: a.startTimestamp, endTimestamp: a.endTimestamp, startDate: date.replaceAll('-', ''), endDate: date.replaceAll('-', ''), timezone: 'Asia/Tokyo' };
-            const details = await call('getActivityDetail', values);
+            const details = await call(detailTool, values);
             const url = fitUrl(await call('queryActivityFitFileDownloadUrls', values), a.labelId);
             const response = await fetchFn(url, { redirect: 'error', signal: AbortSignal.timeout(30000) });
             if (!response.ok) throw new Error(`FIT取得に失敗しました (${response.status})。`);

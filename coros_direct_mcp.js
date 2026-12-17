@@ -266,7 +266,12 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
       } while (cursor);
       const detailTool = tools.has('getActivityDetail') ? 'getActivityDetail' : 'queryActivitySummary';
       const call = async (name, values) => {
-        const data = toolData(await client.callTool({ name, arguments: toolArguments(tools.get(name), values) }),
+        const tool = tools.get(name);
+        if (!tool) {
+          const required = name === detailTool ? 'getActivityDetail / queryActivitySummary' : name;
+          throw new Error(`必要なCOROS MCPツールがありません（${required}）。`);
+        }
+        const data = toolData(await client.callTool({ name, arguments: toolArguments(tool, values) }),
           ['querySportRecords', detailTool, 'queryActivityFitFileDownloadUrls'].includes(name));
         return name === detailTool ? activityDetail(data) : data;
       };

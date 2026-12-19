@@ -39,6 +39,9 @@ function ExportDot({ cx, cy, index, stroke, r = 3, strokeWidth = 1 }: { cx?: num
   return <circle cx={cx} cy={cy} r={r} stroke={stroke} strokeWidth={strokeWidth} fill="white" data-export-point-index={index} />;
 }
 
+// Recharts uses these dimensions until ResizeObserver measures the chart.
+const initialChartSize = { width: 640, height: 350 };
+
 export default function EfficiencyChart({ runs, startDate }: Props) {
   // 1. 日付順にソート
   const sortedRuns = [...runs].sort((a, b) =>
@@ -167,7 +170,7 @@ export default function EfficiencyChart({ runs, startDate }: Props) {
         <div data-export-chart-values={JSON.stringify(chartData.map(row =>
           `${row.date}\nStride: ${row.displayMaxStride} cm\nHeart Rate: ${row.displayMaxHr} bpm`
         ))} style={{ width: '100%', height: '350px' }}>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={initialChartSize}>
             <ComposedChart
               data={chartData}
               margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
@@ -289,7 +292,7 @@ export default function EfficiencyChart({ runs, startDate }: Props) {
         <div data-export-chart-values={JSON.stringify(chartData.map(row =>
           `${row.date}\nStride: ${formatFixed(row.displayAvgStride, 1)} cm\nSpeed: ${formatFixed(row.displayAvgSpeed, 1)} km/h\nPitch: ${formatFixed(row.displayAvgPitch, 0)} spm\nHeart Rate: ${formatFixed(row.displayAvgHr, 0)} bpm`
         ))} style={{ width: '100%', height: '350px' }}>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={initialChartSize}>
             <ComposedChart
               data={chartData}
               margin={{ top: 10, right: 30, left: 0, bottom: 0 }}

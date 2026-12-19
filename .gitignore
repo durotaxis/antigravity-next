@@ -63,5 +63,6 @@ data/coros/import-completions.json*
 data/coros/oauth/
 app-server.*.log
 data/coros/push/
+data/coros/logs/manual-receive.jsonl
 # User-authored local Gemini RUN COMMENT instructions
 data/gemini/run-comment-prefix.json

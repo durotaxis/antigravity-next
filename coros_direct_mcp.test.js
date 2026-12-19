@@ -75,6 +75,41 @@ test('failed application retries despite existing minute output; FIT is reused',
   expect(applyFit).toHaveBeenCalledTimes(4);
 });
 
+test('comment failure is distinct from FIT failure and retry reuses saved FIT', async () => {
+  const { controller, applyFit, fetchFn } = await setup({ list: [records[0]] });
+  applyFit.mockRejectedValueOnce(Object.assign(new Error('timeout'), { runStage: 'comment-generation' }));
+  const notifications = { check: jest.fn(), send: jest.fn() };
+  const app = express().use(express.json(), createCorosDirectRouter(controller, { notifications }));
+  const response = await request(app).post('/receive').set('Host', 'localhost').set('Origin', 'https://localhost')
+    .send({ date: '2026-09-08', notificationId: 'device' }).expect(200);
+  expect(response.body.failed).toEqual([]);
+  expect(response.body.commentPending).toEqual([records[0].labelId]);
+  expect(notifications.send.mock.calls[0][1].title).toContain('コメント未生成');
+  const log = await fs.readFile(path.join(root, 'data/coros/logs/manual-receive.jsonl'), 'utf8');
+  expect(JSON.parse(log)).toMatchObject({ stage: 'comment-generation', message: 'timeout' });
+  expect((await controller.receive('2026-09-08')).imported).toEqual([records[0].labelId]);
+  expect(fetchFn).toHaveBeenCalledTimes(1);
+});
+
+test('overlapping receipt does not send a failure push', async () => {
+  const { controller, client } = await setup({ list: [] });
+  const notifications = { check: jest.fn(), send: jest.fn() };
+  const app = express().use(express.json(), createCorosDirectRouter(controller, { notifications }));
+  let release, started;
+  const ready = new Promise(resolve => { started = resolve; });
+  client.listTools.mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ tools });
+    started();
+  }));
+  const first = controller.receive('2026-09-08');
+  await ready;
+  try {
+    await request(app).post('/receive').set('Host', 'localhost').set('Origin', 'https://localhost')
+      .send({ date: '2026-09-08', notificationId: 'device' }).expect(409);
+    expect(notifications.send).not.toHaveBeenCalled();
+  } finally { release(); await first; }
+});
+
 test('truncated nested list stops before any file or summary write', async () => {
   const { controller, fetchFn, applyFit } = await setup({ list: { data: { records, total: 3 } } });
   await expect(controller.receive('2026-09-08')).rejects.toThrow('途中');
@@ -126,7 +161,7 @@ test.each([[false, '1:13:32'], [true, '1:13:32'], [false, '39:49'], [true, '39:4
   expect(fetchFn).toHaveBeenCalledTimes(2);
 });
 
-test.each(['481401595735605652.fit', '481401602706538607_b20dd4e4f2.fit'])('single-activity FIT report accepts storage filename %s', filename => {
+test.each(['481401595735605652.fit', '481401602706538607_b20dd4e4f2.fit', 'run.ctx.fit', '482515698430541941_808274e1ce.ctx.fit'])('single-activity FIT report accepts storage filename %s', filename => {
   const text = `Activity FIT file download URL(s):\n1. ${filename}\n   https://files.coros.com/${filename}`;
   expect(fitUrl(text, '481401595735605652')).toBe(`https://files.coros.com/${filename}`);
 });

@@ -4,7 +4,7 @@ import CorosReceiveNotifications, { receiveNotificationKey } from './CorosReceiv
 import { useCallback, useEffect, useState } from 'react';
 
 type Status = { connected: boolean; running: boolean };
-type Receipt = { imported: string[]; skipped: string[]; failed: { labelId: string; error: string }[]; notificationError?: string };
+type Receipt = { imported: string[]; skipped: string[]; commentPending?: string[]; failed: { labelId: string; error: string }[]; notificationError?: string };
 
 export default function CorosDirectReceive({ apiBase, onImported }: { apiBase: string; onImported: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -78,6 +78,7 @@ export default function CorosDirectReceive({ apiBase, onImported }: { apiBase: s
       <p className="mt-2 text-sm text-gray-600" role="status">{status?.connected ? '接続済み' : '未接続'}{status?.running ? '・受信中' : ''}</p>
       {receipt && <div className="mt-2 text-sm" role="status">
         <p>反映 {receipt.imported.length}件・取得済み {receipt.skipped.length}件・失敗 {receipt.failed.length}件</p>
+        {!!receipt.commentPending?.length && <p className="text-amber-800">FIT保存済み・コメント未生成 {receipt.commentPending.length}件。「指定日のランを受信」で再試行できます。</p>}
         {receipt.notificationError && <p className="text-amber-700">{receipt.notificationError}</p>}
         {receipt.failed.map(item => <p key={item.labelId} className="text-red-700">{item.labelId}: {item.error}</p>)}
       </div>}

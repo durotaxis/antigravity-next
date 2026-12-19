@@ -155,7 +155,7 @@ function activityDetail(data) {
 
 function fitUrl(data, labelId) {
   if (typeof data === 'string') {
-    const report = /^Activity FIT file download URL\(s\):\r?\n1\. ([A-Za-z0-9_-]+\.fit)\r?\n[ \t]+(https:\/\/\S+)[ \t]*(?:\r?\n)?$/.exec(data);
+    const report = /^Activity FIT file download URL\(s\):\r?\n1\. ([A-Za-z0-9_-]+(?:\.ctx)?\.fit)\r?\n[ \t]+(https:\/\/\S+)[ \t]*(?:\r?\n)?$/.exec(data);
     if (!report) throw new Error('活動のFIT URLを一意に特定できません。');
     // This response belongs to the single-activity request. COROS file names
     // contain a storage ID that need not equal the requested activity labelId.
@@ -251,12 +251,25 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
     if (!validDate(date)) throw new Error('有効な日付を指定してください。');
     await initialize();
     if (!provider.data.tokens?.access_token) throw new UnauthorizedError('COROSに接続してください。');
-    if (running || authenticating || provider.data.pending) throw new Error('COROSの処理または認証が実行中です。');
+    if (running) throw Object.assign(new Error('COROS受信中です。完了までお待ちください。'), { code: 'RECEIVE_BUSY' });
+    if (authenticating || provider.data.pending) throw new Error('COROSの処理または認証が実行中です。');
     running = true;
     let client;
     const result = { date, imported: [], skipped: [], failed: [] };
+    let stage = 'connect';
+    async function logFailure(error, labelId) {
+      const entry = { time: new Date().toISOString(), date, labelId, stage: error.runStage || stage,
+        code: error.code || error.name, message: safeError(error)
+          .replace(/Bearer\s+\S+|[\w.-]{40,}/gi, '[redacted]') };
+      try {
+        const dir = path.join(root, 'data/coros/logs');
+        await fs.mkdir(dir, { recursive: true });
+        await fs.appendFile(path.join(dir, 'manual-receive.jsonl'), JSON.stringify(entry) + '\n');
+      } catch { console.warn('[COROS] 受信エラーのログ保存に失敗しました。'); }
+    }
     try {
       client = await openClient();
+      stage = 'list-tools';
       const tools = new Map();
       let cursor;
       do {
@@ -275,6 +288,7 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
           ['querySportRecords', detailTool, 'queryActivityFitFileDownloadUrls'].includes(name));
         return name === detailTool ? activityDetail(data) : data;
       };
+      stage = 'querySportRecords';
       const list = await call('querySportRecords', { startDate: date.replaceAll('-', ''), endDate: date.replaceAll('-', ''),
         sportTypeCodes: [100, 101, 102, 103], limit: 100, timezone: 'Asia/Tokyo',
         minDistanceKm: 0, maxDistanceKm: 0, minDurationMinutes: 0, maxDurationMinutes: 0, maxAveragePace: '', locationKeyword: '' });
@@ -288,6 +302,7 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
       if (new Set(activities.map(a => a.labelId)).size !== activities.length) throw new Error('活動IDが重複しています。');
       let downloads = 0;
       for (const a of activities) {
+        stage = 'check-local-fit';
         try {
           const basename = `${a.date}_${a.labelId}`;
           const fitPath = path.join(root, 'data/coros/fit', `${basename}.fit`);
@@ -312,13 +327,17 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
             if (++downloads > 50) throw new Error('今回のFIT取得上限50件に達しました。');
             const values = { labelId: a.labelId, labelIds: [a.labelId], sportType: a.sportType,
               startTimestamp: a.startTimestamp, endTimestamp: a.endTimestamp, startDate: date.replaceAll('-', ''), endDate: date.replaceAll('-', ''), timezone: 'Asia/Tokyo' };
+            stage = detailTool;
             const details = await call(detailTool, values);
+            stage = 'queryActivityFitFileDownloadUrls';
             const url = fitUrl(await call('queryActivityFitFileDownloadUrls', values), a.labelId);
+            stage = 'download-fit';
             const response = await fetchFn(url, { redirect: 'error', signal: AbortSignal.timeout(30000) });
             if (!response.ok) throw new Error(`FIT取得に失敗しました (${response.status})。`);
             if (Number(response.headers.get('content-length') || 0) > 32 * 1024 * 1024) throw new Error('FITが最大サイズを超えています。');
             bytes = Buffer.from(await response.arrayBuffer());
             if (bytes.length > 32 * 1024 * 1024) throw new Error('FITが最大サイズを超えています。');
+            stage = 'validate-and-save-fit';
             const temp = `${fitPath}.${crypto.randomUUID()}.tmp`;
             await fs.mkdir(path.dirname(fitPath), { recursive: true });
             try {
@@ -333,6 +352,7 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
           }
           const outputPath = path.join(root, 'data/coros/intraday', `${basename}.json`);
           const routePath = path.join(root, 'data/coros/route', `${basename}.json`);
+          stage = 'check-import';
           let ready = false;
           if (bytes && metadata) {
             try {
@@ -343,13 +363,21 @@ function createCorosDirectMcp({ root = __dirname, redirectUrl = process.env.CORO
           }
           if (ready) result.skipped.push(a.labelId);
           else {
+            stage = 'apply-fit';
             const applied = await applyFit(date, a.labelId);
             if (applied?.applied?.message) onSavedComment?.(applied.applied.message);
             result.imported.push(a.labelId);
           }
-        } catch (error) { result.failed.push({ labelId: a.labelId, error: safeError(error) }); }
+        } catch (error) {
+          await logFailure(error, a.labelId);
+          if (error.runStage === 'comment-generation') (result.commentPending ??= []).push(a.labelId);
+          else result.failed.push({ labelId: a.labelId, error: safeError(error) });
+        }
       }
       return result;
+    } catch (error) {
+      await logFailure(error);
+      throw error;
     } finally { await client?.close().catch(() => {}); running = false; }
   };
   return { status, begin, callback, disconnect, receive };
@@ -393,6 +421,7 @@ function createCorosDirectRouter(controller, { notifications, notificationReacti
       result = await controller.receive(req.body?.date, { force: req.body?.force ?? false,
         ...(id ? { onSavedComment: message => savedComments.push(message) } : {}) });
     } catch (error) {
+      if (error.code === 'RECEIVE_BUSY') return res.status(409).json({ code: error.code, error: error.message });
       if (id) await notifications.send(id, { title: 'COROSの受信に失敗しました',
         body: 'アプリを開いて接続状態を確認し、もう一度受信してください。', tag }).catch(() => {});
       throw error;
@@ -402,9 +431,12 @@ function createCorosDirectRouter(controller, { notifications, notificationReacti
         // receive resolves only after each imported RUN's comment has been saved.
         const reaction = await notificationReaction(savedComments);
         const findingsText = reaction ? `\n${reaction}` : '';
+        const pending = result.commentPending?.length || 0;
+        const retry = pending ? `\nFIT保存済み・コメント未生成 ${pending}件。通常受信で再試行できます。` : '';
         await notifications.send(id, {
-          title: result.failed.length ? 'COROSの受信で失敗したランがあります' : 'COROSの受信が完了しました',
-          body: `${result.date}：反映 ${result.imported.length}件・取得済み ${result.skipped.length}件・失敗 ${result.failed.length}件${findingsText}`, tag,
+          title: result.failed.length ? 'COROSの受信で失敗したランがあります'
+            : pending ? 'COROSのFIT保存完了・コメント未生成' : 'COROSの受信が完了しました',
+          body: `${result.date}：反映 ${result.imported.length}件・取得済み ${result.skipped.length}件・失敗 ${result.failed.length}件${retry}${findingsText}`, tag,
         });
       } catch (error) { result.notificationError = error.message; }
     }

@@ -925,14 +925,16 @@ async function generateAndPersistCorosFitRunMessage(dateString, labelId, provide
     message: existing?.message || null
   });
 
-  const message = String(await generateTcxRunMessage(
-    dateString,
-    labelId,
-    minuteRows,
-    provider,
-    { source: 'coros_fit' }
-  ) || '').trim();
-  if (!message || isTemporaryRunMessage(message)) throw new Error(message || 'Run Comment generation returned an empty message');
+  let message;
+  try {
+    message = String(await generateTcxRunMessage(
+      dateString, labelId, minuteRows, provider, { source: 'coros_fit' }
+    ) || '').trim();
+    if (!message || isTemporaryRunMessage(message)) throw new Error(message || 'Run Comment generation returned an empty message');
+  } catch (error) {
+    error.runStage = 'comment-generation';
+    throw error;
+  }
 
   await repo.saveRunMessage({ date: dateString, run_id: labelId, message });
   await repo.saveDailySummary({ date: dateString, message });

@@ -1053,13 +1053,16 @@ async function refreshAvailableRunLists() {
     }
 }
 
+let loadedRunDay = null;
+
 function changeTcxRunPage(delta) {
+    if (document.getElementById('analyzeBtn')?.disabled) return;
     if (currentRunChartSource === 'health_connect') {
         if (!Array.isArray(currentHealthConnectRuns) || currentHealthConnectRuns.length <= 1) return;
         const nextIndex = Math.min(Math.max(currentHealthConnectRunPageIndex + Number(delta || 0), 0), currentHealthConnectRuns.length - 1);
         if (nextIndex === currentHealthConnectRunPageIndex) return;
         currentHealthConnectRunPageIndex = nextIndex;
-        loadData({ triggerAdvice: false });
+        loadData({ triggerAdvice: false, pageChange: true });
         return;
     }
     const isCorosFit = currentRunChartSource === 'coros_fit';
@@ -1073,7 +1076,7 @@ function changeTcxRunPage(delta) {
     if (nextIndex === currentIndex) return;
     if (isCorosFit) currentCorosFitRunPageIndex = nextIndex;
     else currentTcxRunPageIndex = nextIndex;
-    loadData({ triggerAdvice: false });
+    loadData({ triggerAdvice: false, pageChange: true });
 }
 
 function updateRunSourceControls(hasCorosFit, hasTcx) {
@@ -1615,31 +1618,45 @@ async function loadData(options = {}) {
     if (sessionSummaryContainer) sessionSummaryContainer.innerHTML = '';
 
     try {
-        const qs = new URLSearchParams({ date: String(date || '').trim() });
-        if (syncSummary) qs.set('sync', '1');
-        const [res, fitSpeedSeriesRaw, fitHeartRateSeriesRaw, fitPitchSeries, fitStrideSeries, tcxRuns, corosFitRuns] = await Promise.all([
-            fetch(`/api/stride?${qs.toString()}`).catch(error => ({ ok: false, text: async () => error.message })),
-            fetchDetailedFitSpeedSeries(date).catch(() => []),
-            fetchDetailedFitHeartRateSeries(date).catch(() => []),
-            fetchDetailedFitPitchSeries(date).catch(() => []),
-            fetchDetailedFitStrideSeries(date).catch(() => []),
-            fetchTcxRuns(date).catch(() => []),
-            fetchCorosFitRuns(date).catch(() => [])
-        ]);
-        let chartLoadError = '';
-        if (!res.ok) {
-            const errText = await res.text();
-            chartLoadError = errText || 'Failed to fetch data';
-            if (!tcxRuns.length && !corosFitRuns.length) throw new Error(chartLoadError);
-        }
+        // Only pager navigation reuses daily data. The lists can grow between clicks.
+        const reuseDay = options?.pageChange && !triggerAdvice && !syncSummary && loadedRunDay?.date === date;
+        let tcxRuns = reuseDay ? currentTcxRunPages : [];
+        let corosFitRuns = reuseDay ? currentCorosFitRuns : [];
+        if (!reuseDay) {
+            loadedRunDay = null;
+            const qs = new URLSearchParams({ date: String(date || '').trim() });
+            if (syncSummary) qs.set('sync', '1');
+            const [res, fitSpeedSeriesRaw, fitHeartRateSeriesRaw, fitPitchSeries, fitStrideSeries, loadedTcx, loadedCoros] = await Promise.all([
+                fetch(`/api/stride?${qs.toString()}`).catch(error => ({ ok: false, text: async () => error.message })),
+                fetchDetailedFitSpeedSeries(date).catch(() => []),
+                fetchDetailedFitHeartRateSeries(date).catch(() => []),
+                fetchDetailedFitPitchSeries(date).catch(() => []),
+                fetchDetailedFitStrideSeries(date).catch(() => []),
+                fetchTcxRuns(date).catch(() => []),
+                fetchCorosFitRuns(date).catch(() => [])
+            ]);
+            let chartLoadError = '';
+            if (!res.ok) {
+                const errText = await res.text();
+                chartLoadError = errText || 'Failed to fetch data';
+                if (!loadedTcx.length && !loadedCoros.length) throw new Error(chartLoadError);
+            }
 
-        // Local RUN files remain usable when the independent Google Fit request fails.
-        const data = res.ok ? await res.json() : [];
+            // Local RUN files remain usable when the independent Google Fit request fails.
+            const data = res.ok ? await res.json() : [];
+            const dailySummary = await fetchDailySummary(date);
+            const sessions = await fetchDailySessions(date);
+            if (dateInput.value !== date) return;
+            tcxRuns = loadedTcx;
+            corosFitRuns = loadedCoros;
+            loadedRunDay = { date, data, dailySummary, sessions, chartLoadError,
+                fitSpeedSeriesRaw, fitHeartRateSeriesRaw, fitPitchSeries, fitStrideSeries };
+        }
+        const { data, dailySummary, sessions, chartLoadError,
+            fitSpeedSeriesRaw, fitHeartRateSeriesRaw, fitPitchSeries, fitStrideSeries } = loadedRunDay;
         const chartStatus = document.getElementById('runDataStatus');
         if (chartStatus) chartStatus.textContent = chartLoadError
             ? `Google Fitデータを取得できません。保存済みRUNを表示します: ${chartLoadError}` : '';
-        const dailySummary = await fetchDailySummary(date);
-        const sessions = await fetchDailySessions(date);
         const previousTcxId = currentTcxRunPageDate === date && getSelectedTcxRun()?.runId;
         const previousFitId = currentCorosFitRunPageDate === date && getSelectedCorosFitRun()?.labelId;
         currentTcxRunPages = Array.isArray(tcxRuns) ? tcxRuns : [];
